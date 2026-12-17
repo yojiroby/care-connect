@@ -1,25 +1,38 @@
-import { useState } from 'react'
 import { AgencyApp } from './agency.tsx'
 import { CareApp } from './care.tsx'
 import { CareProvider, useCare } from './store.tsx'
-import { Welcome } from './welcome.tsx'
+import { JoinCircle, Welcome } from './welcome.tsx'
 
-function Demo({ onRestart }: { onRestart: () => void }) {
-  const { zone } = useCare()
+function Shell() {
+  const { status, zone } = useCare()
+  if (status === 'loading') {
+    return (
+      <main className="shell">
+        <p className="lede">Opening your care circle…</p>
+      </main>
+    )
+  }
+  if (status === 'needsJoin') {
+    return (
+      <main className="shell">
+        <JoinCircle />
+      </main>
+    )
+  }
+  const wide = status === 'ready' && zone === 'agency'
   return (
-    <main className={zone === 'agency' ? 'shell wide' : 'shell'}>
-      {zone === 'welcome' ? <Welcome onRestart={onRestart} /> : null}
-      {zone === 'care' ? <CareApp /> : null}
-      {zone === 'agency' ? <AgencyApp /> : null}
+    <main className={wide ? 'shell wide' : 'shell'}>
+      {status !== 'ready' ? <Welcome /> : null}
+      {status === 'ready' && zone === 'care' ? <CareApp /> : null}
+      {status === 'ready' && zone === 'agency' ? <AgencyApp /> : null}
     </main>
   )
 }
 
 export function Root() {
-  const [story, setStory] = useState(0)
   return (
-    <CareProvider key={story}>
-      <Demo onRestart={() => setStory((count) => count + 1)} />
+    <CareProvider>
+      <Shell />
     </CareProvider>
   )
 }

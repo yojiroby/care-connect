@@ -1,18 +1,8 @@
-import { credentials, roster } from './data.ts'
 import { useCare, type AgencyScreen } from './store.tsx'
-
-const bars = [
-  { day: 'Mon', count: 18 },
-  { day: 'Tue', count: 16 },
-  { day: 'Wed', count: 21 },
-  { day: 'Thu', count: 15 },
-  { day: 'Fri', count: 19 },
-  { day: 'Sat', count: 9 },
-  { day: 'Sun', count: 7 },
-]
+import { firstName } from './initialState.ts'
 
 export function AgencyApp() {
-  const { agencyScreen, setAgencyScreen, goWelcome, openCare, shifts } = useCare()
+  const { agencyScreen, setAgencyScreen, goWelcome, userName, people, shifts } = useCare()
   const openCount = shifts.filter((shift) => shift.status !== 'filled').length
   const tabs: { id: AgencyScreen; label: string }[] = [
     { id: 'overview', label: 'Overview' },
@@ -25,19 +15,19 @@ export function AgencyApp() {
     <div className="screen screen-in" key={agencyScreen}>
       <div className="top-actions">
         <button type="button" className="pill" onClick={goWelcome}>
-          All demos
+          Sign out
         </button>
-        <button type="button" className="pill" onClick={openCare}>
-          Care app
-        </button>
-        <span className="pill quiet">Sample office · Memphis</span>
+        <span className="pill quiet">{userName} · Admin</span>
       </div>
       <header className="page-head">
-        <p className="kicker">Magnolia Home Care</p>
-        <h1>Agency desk</h1>
-        <p className="lede">A sample operating view. Filling a shift updates the family schedule in this demo.</p>
+        <p className="kicker">{people.recipientName || 'Care circle'}</p>
+        <h1>Care desk</h1>
+        <p className="lede">
+          This desk is for one care circle{people.city ? ` in ${people.city}` : ''}. Approving a shift updates the
+          family schedule.
+        </p>
       </header>
-      <nav className="side" aria-label="Agency sections">
+      <nav className="side" aria-label="Desk sections">
         {tabs.map((tab) => (
           <button
             key={tab.id}
@@ -59,20 +49,24 @@ export function AgencyApp() {
 }
 
 function Overview({ openCount }: { openCount: number }) {
+  const { members, visit, shifts } = useCare()
+  const nurses = members.filter((member) => member.role === 'nurse').length
+  const families = members.filter((member) => member.role === 'family').length
+  const filled = shifts.filter((shift) => shift.status === 'filled').length
   return (
     <>
       <section className="metrics">
         <article className="card metric">
-          <strong>48</strong>
-          <span>Active caregivers</span>
+          <strong>{members.length}</strong>
+          <span>People in this circle</span>
         </article>
         <article className="card metric">
-          <strong>112</strong>
-          <span>Active clients</span>
+          <strong>{nurses}</strong>
+          <span>Nurses joined</span>
         </article>
         <article className="card metric">
-          <strong>86</strong>
-          <span>Today’s visits</span>
+          <strong>{families}</strong>
+          <span>Family accounts</span>
         </article>
         <article className="card metric">
           <strong>{openCount}</strong>
@@ -80,34 +74,33 @@ function Overview({ openCount }: { openCount: number }) {
         </article>
       </section>
       <section className="card">
-        <h2>Weekly completed visits</h2>
-        <p className="note">Example week, not live operations data.</p>
-        <div className="bars" aria-hidden>
-          {bars.map((bar) => (
-            <div className="bar-col" key={bar.day}>
-              <span>{bar.count}</span>
-              <div className="bar" style={{ height: `${bar.count * 4}px` }} />
-              <span>{bar.day}</span>
-            </div>
-          ))}
-        </div>
-        <p className="sr">
-          Example completed visits: Monday 18, Tuesday 16, Wednesday 21, Thursday 15, Friday 19, Saturday 9, Sunday 7.
+        <h2>Today’s visit</h2>
+        <p>
+          {visit === 'in'
+            ? 'The nurse is checked in.'
+            : visit === 'done'
+              ? 'The nurse has checked out.'
+              : 'The nurse has not checked in yet.'}
         </p>
+        <p className="note">{filled} shift{filled === 1 ? '' : 's'} approved on this circle.</p>
       </section>
       <section className="card">
         <h2>Needs attention</h2>
-        <p>{openCount === 0 ? 'All sample shifts are covered.' : `${openCount} shifts still need coverage.`}</p>
-        <p>3 credentials expire within 30 days.</p>
+        <p>{openCount === 0 ? 'Every listed shift is covered.' : `${openCount} shifts still need coverage.`}</p>
       </section>
     </>
   )
 }
 
 function Shifts() {
-  const { shifts, offerShift, approveShift } = useCare()
+  const { shifts, offerShift, approveShift, people } = useCare()
   return (
     <>
+      {shifts.length === 0 ? (
+        <section className="card">
+          <h2>No shifts listed</h2>
+        </section>
+      ) : null}
       {shifts.map((shift) => (
         <article className="card" key={shift.id}>
           <p className="kicker">{shift.when}</p>
@@ -116,21 +109,20 @@ function Shifts() {
           {shift.status === 'open' ? <span className="tag wait">Needs coverage</span> : null}
           {shift.status === 'offered' ? <span className="tag calm">Offer sent to {shift.backup}</span> : null}
           {shift.status === 'filled' ? <span className="tag good">Filled by {shift.backup}</span> : null}
-          {shift.status === 'open' ? (
+          {shift.status === 'open' && people.nurseName ? (
             <button type="button" className="btn" onClick={() => offerShift(shift.id)}>
-              Offer to {shift.backup}
+              Offer to {people.nurseName}
             </button>
+          ) : null}
+          {shift.status === 'open' && !people.nurseName ? (
+            <p className="note">A nurse needs to join this circle before the shift can be offered.</p>
           ) : null}
           {shift.status === 'offered' ? (
             <button type="button" className="btn" onClick={() => approveShift(shift.id)}>
               Approve replacement
             </button>
           ) : null}
-          {shift.id === 'thu' ? (
-            <p className="note">Margaret’s family schedule shows this Thursday visit.</p>
-          ) : (
-            <p className="note">Sample shift for the agency desk only.</p>
-          )}
+          <p className="note">The family schedule shows this visit for {shift.client}.</p>
         </article>
       ))}
     </>
@@ -138,45 +130,32 @@ function Shifts() {
 }
 
 function People() {
-  const { visit } = useCare()
-  const margaret =
-    visit === 'in'
-      ? 'Visit in progress with Sarah'
-      : visit === 'done'
-        ? 'Sarah has checked out'
-        : 'Waiting for Sarah to check in'
+  const { members, people, visit } = useCare()
+  const visitLine =
+    visit === 'in' ? 'Visit in progress' : visit === 'done' ? 'Checked out' : 'Not checked in yet'
   return (
     <>
       <section className="card">
-        <h2>Caregivers on this desk</h2>
-        <p className="note">A short sample of the 48 active caregivers.</p>
+        <h2>People in this circle</h2>
         <ul className="plain">
-          {roster.map((person) => (
-            <li key={person.name}>
-              <strong>{person.name}</strong>
-              <span>{person.detail}</span>
+          {members.map((member) => (
+            <li key={member.id}>
+              <strong>{member.name}</strong>
+              <span>{member.role === 'nurse' ? 'Nurse' : member.role === 'admin' ? 'Admin' : 'Family'}</span>
             </li>
           ))}
         </ul>
       </section>
       <section className="card">
-        <h2>Clients</h2>
+        <h2>Care recipient</h2>
         <ul className="plain">
           <li>
-            <strong>Margaret Johnson</strong>
-            <span>{margaret}</span>
-          </li>
-          <li>
-            <strong>Robert Hale</strong>
-            <span>Friday morning visit needs coverage</span>
-          </li>
-          <li>
-            <strong>Ellen Brooks</strong>
-            <span>Saturday meal visit needs coverage</span>
-          </li>
-          <li>
-            <strong>Naomi Wright</strong>
-            <span>Morning visit already completed</span>
+            <strong>{people.recipientName}</strong>
+            <span>
+              {visitLine}
+              {people.nurseName ? ` · ${firstName(people.nurseName)}` : ''}
+              {people.city ? ` · ${people.city}` : ''}
+            </span>
           </li>
         </ul>
       </section>
@@ -185,29 +164,36 @@ function People() {
 }
 
 function Alerts({ openCount }: { openCount: number }) {
+  const { courses, people } = useCare()
+  const unfinished = courses.filter((course) => course.progress < 100)
   return (
     <>
       <section className="card">
         <h2>Coverage</h2>
         <p>
           {openCount === 0
-            ? 'Every sample shift has an approved caregiver.'
+            ? 'Every listed shift has an approved nurse.'
             : `${openCount} shifts are still open or waiting for approval.`}
         </p>
       </section>
       <section className="card">
-        <h2>Credentials expiring</h2>
-        <ul className="plain">
-          {credentials.map((item) => (
-            <li key={item.id}>
-              <strong>
-                {item.person} · {item.name}
-              </strong>
-              <span>Expires in {item.days} days in this sample</span>
-            </li>
-          ))}
-        </ul>
-        <p className="note">An internal course bar is not a professional license. Real credentials would be reviewed by a person.</p>
+        <h2>Training still open</h2>
+        {unfinished.length === 0 ? (
+          <p>Every lesson on this circle is marked complete.</p>
+        ) : (
+          <ul className="plain">
+            {unfinished.map((course) => (
+              <li key={course.id}>
+                <strong>{course.title}</strong>
+                <span>
+                  {course.progress}% complete
+                  {people.nurseName ? ` · ${people.nurseName}` : ''}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+        <p className="note">Lesson progress is a record for this circle. It is not a professional license.</p>
       </section>
     </>
   )

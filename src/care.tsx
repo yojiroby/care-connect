@@ -1,13 +1,5 @@
 import { useState, type FormEvent } from 'react'
-import {
-  caregivers,
-  contacts,
-  expenses,
-  familyNames,
-  morningReport,
-  serviceFilters,
-  week,
-} from './data.ts'
+import { firstName } from './initialState.ts'
 import {
   useCare,
   type CaregiverScreen,
@@ -46,10 +38,11 @@ function caregiverDock(screen: CaregiverScreen): 'today' | 'visit' | 'tasks' | '
   return screen
 }
 
-function viewerFor(role: Role) {
-  if (role === 'elder') return { author: 'Margaret', role: 'Care recipient' }
-  if (role === 'caregiver') return { author: 'Sarah', role: 'Caregiver' }
-  return { author: 'James', role: 'Family' }
+function viewerFor(role: Role, userName: string) {
+  const author = firstName(userName) || 'You'
+  if (role === 'elder') return { author, role: 'Care recipient' }
+  if (role === 'caregiver') return { author, role: 'Nurse' }
+  return { author, role: 'Family' }
 }
 
 export function CareApp() {
@@ -64,7 +57,7 @@ export function CareApp() {
   return (
     <div className={store.role === 'elder' ? 'care elder' : 'care'}>
       <div className="screen sink screen-in" key={`${store.role}-${panel}`}>
-        <RoleSwitch />
+        <SignedInBar />
         <HelpBanner />
         {store.role === 'family' ? <FamilyBody /> : null}
         {store.role === 'elder' ? <ElderBody /> : null}
@@ -75,57 +68,40 @@ export function CareApp() {
   )
 }
 
-function RoleSwitch() {
-  const { role, chooseRole, goWelcome } = useCare()
-  const options: { id: Role; name: string; detail: string }[] = [
-    { id: 'family', name: 'James', detail: 'Family' },
-    { id: 'elder', name: 'Margaret', detail: 'Loved one' },
-    { id: 'caregiver', name: 'Sarah', detail: 'Caregiver' },
-  ]
+function SignedInBar() {
+  const { role, goWelcome, userName } = useCare()
+  const label =
+    role === 'caregiver' ? `${userName} · Nurse` : role === 'family' ? `${userName} · Family` : userName || 'Signed in'
   return (
     <div className="switcher">
       <div className="top-actions">
         <button type="button" className="pill" onClick={goWelcome}>
-          All demos
+          Sign out
         </button>
-        <span className="pill quiet">Sample day · Dec 14</span>
-      </div>
-      <p className="kicker">View this day as</p>
-      <div className="roles" role="tablist" aria-label="Choose a person">
-        {options.map((option) => (
-          <button
-            key={option.id}
-            type="button"
-            role="tab"
-            aria-selected={role === option.id}
-            className={role === option.id ? 'on' : ''}
-            onClick={() => chooseRole(option.id)}
-          >
-            <strong>{option.name}</strong>
-            <small>{option.detail}</small>
-          </button>
-        ))}
+        <span className="pill quiet">{label}</span>
       </div>
     </div>
   )
 }
 
 function HelpBanner() {
-  const { help, role, elderScreen, acknowledgeHelp } = useCare()
+  const { help, role, elderScreen, acknowledgeHelp, people, userName } = useCare()
   if (help === 'none') return null
   if (role === 'elder' && elderScreen === 'help') return null
   const seen = help === 'seen'
+  const who = firstName(people.recipientName)
+  const family = firstName(people.familyName || userName)
   return (
     <section className="card banner">
-      <h2>{seen ? 'Assistance request seen' : 'Margaret asked for help'}</h2>
+      <h2>{seen ? 'Assistance request seen' : `${who} asked for help`}</h2>
       <p>
         {role === 'elder'
           ? seen
-            ? 'James marked your sample request as seen. No real alert was sent.'
-            : 'Your family would be notified. This demo did not send a real alert.'
+            ? `${family} marked this request as seen. No call was placed.`
+            : 'Your care circle can see this request in the app. No call was placed.'
           : seen
-            ? 'James marked the sample request as seen.'
-            : 'Margaret used the help button. This demo did not text or call anyone.'}
+            ? `${family} marked this request as seen. No call was placed.`
+            : `${who} used the help button. This stays inside the care circle and does not call 911.`}
       </p>
       {role === 'family' && !seen ? (
         <button type="button" className="btn" onClick={acknowledgeHelp}>
@@ -140,7 +116,7 @@ function Dock() {
   const store = useCare()
   if (store.role === 'elder') {
     return (
-      <nav className="dock" aria-label="Margaret">
+      <nav className="dock" aria-label={firstName(store.people.recipientName)}>
         <DockButton
           label="Today"
           icon="home"
@@ -165,7 +141,7 @@ function Dock() {
   if (store.role === 'caregiver') {
     const current = caregiverDock(store.caregiverScreen)
     return (
-      <nav className="dock" aria-label="Sarah">
+      <nav className="dock" aria-label={firstName(store.userName)}>
         <DockButton label="Today" icon="home" on={current === 'today'} onClick={() => store.setCaregiverScreen('today')} />
         <DockButton label="Visit" icon="shield" on={current === 'visit'} onClick={() => store.setCaregiverScreen('visit')} />
         <DockButton label="Tasks" icon="tasks" on={current === 'tasks'} onClick={() => store.setCaregiverScreen('tasks')} />
@@ -181,7 +157,7 @@ function Dock() {
   }
   const current = familyDock(store.familyScreen)
   return (
-    <nav className="dock" aria-label="James">
+    <nav className="dock" aria-label={firstName(store.userName)}>
       <DockButton label="Home" icon="home" on={current === 'home'} onClick={() => store.setFamilyScreen('home')} />
       <DockButton label="Tasks" icon="tasks" on={current === 'tasks'} onClick={() => store.setFamilyScreen('tasks')} />
       <DockButton
@@ -238,26 +214,35 @@ function FamilyMeds() {
 }
 
 function FamilyHome() {
-  const { tasks, latest, visit, setFamilyScreen } = useCare()
+  const { tasks, latest, visit, setFamilyScreen, people, userName, joinCode, checkedInAt, checkedOutAt } = useCare()
   const done = tasks.filter((task) => task.done).length
   const next = tasks.find((task) => !task.done)
   const breakfast = tasks.find((task) => task.id === 'breakfast')
+  const nurseName = people.nurseName || 'Waiting for a nurse'
   const visitCopy =
     visit === 'in'
-      ? 'Checked in at 8:02 AM. With Margaret until 4:00 PM.'
+      ? `Checked in at ${checkedInAt || 'the start of the visit'}.`
       : visit === 'done'
-        ? 'Today’s visit is checked out.'
+        ? `Checked out at ${checkedOutAt || 'the end of the visit'}.`
         : 'Scheduled from 8:00 AM to 4:00 PM. Not checked in yet.'
 
   return (
     <>
-      <PageHeader title="Hello, James" subtitle="Caring for Margaret Johnson · Memphis" />
+      <PageHeader
+        title={`Hello, ${firstName(userName)}`}
+        subtitle={`Caring for ${people.recipientName}${people.city ? ` · ${people.city}` : ''}`}
+      />
+      <section className="card">
+        <p className="kicker">Care circle code</p>
+        <h2>{joinCode}</h2>
+        <p className="note">Share this code so the nurse or admin can join this circle.</p>
+      </section>
       <section className="card">
         <p className="kicker">Who is providing care</p>
         <div className="person">
-          <Avatar name="Sarah Williams" />
+          <Avatar name={people.nurseName || 'Nurse'} />
           <div className="grow">
-            <h2>Sarah Williams</h2>
+            <h2>{nurseName}</h2>
             <p className="note">{visitCopy}</p>
           </div>
         </div>
@@ -268,15 +253,24 @@ function FamilyHome() {
 
       <section className="card">
         <p className="kicker">Daily care report</p>
-        <h2>Today · {latest.author}</h2>
-        <div className="stats">
-          <Stat label="Breakfast" value={breakfast?.done ? 'Completed' : 'Still open'} />
-          <Stat label="Mood" value={latest.mood} />
-          <Stat label="Mobility" value={latest.mobility} />
-          <Stat label="Concerns" value={latest.concerns} />
-        </div>
+        {latest ? (
+          <>
+            <h2>Today · {latest.author}</h2>
+            <div className="stats">
+              <Stat label="Breakfast" value={breakfast?.done ? 'Completed' : 'Still open'} />
+              <Stat label="Mood" value={latest.mood} />
+              <Stat label="Mobility" value={latest.mobility} />
+              <Stat label="Concerns" value={latest.concerns} />
+            </div>
+          </>
+        ) : (
+          <>
+            <h2>No report filed yet</h2>
+            <p className="note">A report appears here after the nurse submits one.</p>
+          </>
+        )}
         <button type="button" className="btn soft" onClick={() => setFamilyScreen('reports')}>
-          Read the full report
+          {latest ? 'Read the full report' : 'Open reports'}
         </button>
       </section>
 
@@ -318,12 +312,13 @@ function Stat({ label, value }: { label: string; value: string }) {
 }
 
 function Tasks() {
-  const { tasks, toggleTask } = useCare()
+  const { tasks, toggleTask, people } = useCare()
   const done = tasks.filter((task) => task.done).length
-  const pct = Math.round((done / tasks.length) * 100)
+  const pct = tasks.length === 0 ? 0 : Math.round((done / tasks.length) * 100)
+  const circle = people.nurseName ? `the family and ${firstName(people.nurseName)}` : 'everyone in this care circle'
   return (
     <>
-      <PageHeader title="Today’s care plan" subtitle="Shared by the family and Sarah. Marking a task updates it for everyone in this demo." />
+      <PageHeader title="Today’s care plan" subtitle={`Shared by ${circle}. Marking a task saves it for the circle.`} />
       <section className="card">
         <h2>{pct}% complete</h2>
         <Progress value={pct} label={`${done} of ${tasks.length} tasks marked done`} />
@@ -345,16 +340,18 @@ function Tasks() {
 }
 
 function Schedule() {
-  const { shifts, visit } = useCare()
-  const [dayId, setDayId] = useState('mon')
-  const day = week.find((item) => item.id === dayId) ?? week[0]
-  const thursday = shifts.find((shift) => shift.id === 'thu')
+  const { shifts, visit, people, checkedInAt } = useCare()
+  const days = currentWeek()
+  const today = days.find((item) => item.isToday) ?? days[0]
+  const [dayId, setDayId] = useState(today.id)
+  const day = days.find((item) => item.id === dayId) ?? today
+  const events = eventsFor(day.name, day.isToday, shifts, visit, people.nurseName, firstName(people.familyName), checkedInAt)
 
   return (
     <>
-      <PageHeader title="Care schedule" subtitle="Week of December 14. Sample visits, one appointment, and one open shift." />
+      <PageHeader title="Care schedule" subtitle={`Week of ${days[0].heading}. Visits saved for this care circle.`} />
       <div className="week" role="tablist" aria-label="Days">
-        {week.map((item) => (
+        {days.map((item) => (
           <button
             key={item.id}
             type="button"
@@ -370,50 +367,101 @@ function Schedule() {
         <h2>
           {day.label} {day.date}
         </h2>
-        {day.events.map((event) => {
-          let who = event.who
-          let status = ''
-          if (event.id === 'mon-visit') {
-            status = visit === 'in' ? 'In progress' : visit === 'done' ? 'Completed' : 'Scheduled'
-          }
-          if (event.id === 'thu-shift' && thursday) {
-            if (thursday.status === 'filled') {
-              who = thursday.backup
-              status = 'Coverage approved'
-            } else if (thursday.status === 'offered') {
-              who = `Offer sent to ${thursday.backup}`
-              status = 'Waiting for approval'
-            } else {
-              who = 'No caregiver assigned yet'
-              status = 'Needs coverage'
-            }
-          }
-          return (
-            <article className="event" key={event.id}>
-              <span className="tag calm">{event.time}</span>
-              <h3>{event.title}</h3>
-              <p>{who}</p>
-              {status ? <span className={status === 'Needs coverage' ? 'tag wait' : 'tag good'}>{status}</span> : null}
-            </article>
-          )
-        })}
+        {events.map((event) => (
+          <article className="event" key={event.id}>
+            <span className="tag calm">{event.time}</span>
+            <h3>{event.title}</h3>
+            <p>{event.who}</p>
+            {event.status ? (
+              <span className={event.status === 'Needs coverage' ? 'tag wait' : 'tag good'}>{event.status}</span>
+            ) : null}
+          </article>
+        ))}
       </section>
     </>
   )
 }
 
+function currentWeek() {
+  const now = new Date()
+  const monday = new Date(now)
+  const weekday = monday.getDay()
+  monday.setDate(monday.getDate() + (weekday === 0 ? -6 : 1 - weekday))
+  monday.setHours(0, 0, 0, 0)
+  const labels = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']
+  const names = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
+  return labels.map((label, index) => {
+    const date = new Date(monday)
+    date.setDate(monday.getDate() + index)
+    return {
+      id: label.toLowerCase(),
+      label,
+      name: names[index],
+      date: String(date.getDate()),
+      isToday: date.toDateString() === now.toDateString(),
+      heading: monday.toLocaleDateString([], { month: 'long', day: 'numeric' }),
+    }
+  })
+}
+
+function eventsFor(
+  dayName: string,
+  isToday: boolean,
+  shifts: { id: string; when: string; need: string; backup: string; status: string }[],
+  visit: string,
+  nurseName: string | null,
+  familyFirst: string,
+  checkedInAt: string | null,
+) {
+  const listed = shifts
+    .filter((shift) => shift.when.startsWith(dayName))
+    .map((shift) => {
+      if (shift.status === 'filled') return { id: shift.id, time: shift.when, title: shift.need, who: shift.backup, status: 'Coverage approved' }
+      if (shift.status === 'offered') {
+        return { id: shift.id, time: shift.when, title: shift.need, who: `Offer sent to ${shift.backup}`, status: 'Waiting for approval' }
+      }
+      return { id: shift.id, time: shift.when, title: shift.need, who: 'No nurse assigned yet', status: 'Needs coverage' }
+    })
+  if (!isToday) {
+    return listed.length > 0
+      ? listed
+      : [{ id: `${dayName}-empty`, time: 'All day', title: 'Nothing scheduled', who: 'No visit on this day', status: '' }]
+  }
+  const status = visit === 'in' ? `Checked in${checkedInAt ? ` at ${checkedInAt}` : ''}` : visit === 'done' ? 'Completed' : 'Scheduled'
+  return [
+    {
+      id: 'today-visit',
+      time: '8:00 AM – 4:00 PM',
+      title: 'Care visit',
+      who: nurseName || 'No nurse assigned yet',
+      status,
+    },
+    {
+      id: 'today-evening',
+      time: '6:00 PM',
+      title: 'Evening wellness check',
+      who: familyFirst || 'Family',
+      status: '',
+    },
+    ...listed,
+  ]
+}
+
 function Team() {
+  const { members, people } = useCare()
+  const roleLabel = { family: 'Family', nurse: 'Nurse', admin: 'Admin' }
   return (
     <>
       <PageHeader
-        title="Margaret’s care team"
-        subtitle="4 people can see this sample thread. Messages stay inside the demo."
+        title={`${firstName(people.recipientName)}’s care team`}
+        subtitle="Messages stay in this care circle."
       />
       <section className="card people-list">
-        <Person name="James Johnson" detail="Son · coordinator" />
-        <Person name="Lisa Johnson" detail="Daughter · groceries and laundry" />
-        <Person name="Sarah Williams" detail="Caregiver · on duty today" />
-        <Person name="Margaret Johnson" detail="Care recipient" />
+        <Person name={people.recipientName} detail={people.city ? `Care recipient · ${people.city}` : 'Care recipient'} />
+        {members.map((member) => (
+          <Person key={member.id} name={member.name} detail={roleLabel[member.role]} />
+        ))}
+        {members.length === 0 ? <p className="note">No accounts have joined yet.</p> : null}
       </section>
       <Thread />
     </>
@@ -433,15 +481,13 @@ function Person({ name, detail }: { name: string; detail: string }) {
 }
 
 function Thread() {
-  const { messages, role, sendMessage } = useCare()
-  const viewer = viewerFor(role)
+  const { messages, role, sendMessage, userName } = useCare()
+  const viewer = viewerFor(role, userName)
   const [text, setText] = useState('')
   const replies =
-    role === 'elder'
-      ? ['I am doing fine, thank you.', 'Could someone sit with me this afternoon?']
-      : role === 'caregiver'
-        ? ['The afternoon walk is finished and Margaret is resting.', 'Lunch is prepared.']
-        : ['I can take the evening check.', 'Thank you for the update.']
+    role === 'caregiver'
+      ? ['The visit is going well.', 'I will send a note after checkout.']
+      : ['Thank you for the update.', 'I can help with the evening check.']
 
   function submit(event: FormEvent) {
     event.preventDefault()
@@ -452,6 +498,7 @@ function Thread() {
   return (
     <section className="card thread">
       <h2>Team messages</h2>
+      {messages.length === 0 ? <p className="note">No messages yet.</p> : null}
       {messages.map((message) => {
         const mine = message.author === viewer.author
         return (
@@ -495,20 +542,20 @@ function Thread() {
 }
 
 function FamilyMore() {
-  const { setFamilyScreen } = useCare()
+  const { setFamilyScreen, people, userName } = useCare()
   const items: { screen: FamilyScreen; icon: IconName; title: string; detail: string }[] = [
-    { screen: 'reports', icon: 'heart', title: 'Daily care report', detail: 'Mood, meals, mobility, and Sarah’s notes' },
+    { screen: 'reports', icon: 'heart', title: 'Daily care report', detail: 'Notes the nurse files after a visit' },
     { screen: 'meds', icon: 'tasks', title: 'Medications', detail: 'Record what was already given' },
-    { screen: 'profile', icon: 'people', title: 'Margaret’s profile', detail: 'Preferences, mobility, and contacts' },
-    { screen: 'market', icon: 'calendar', title: 'Find a caregiver', detail: 'Sample listings and hypothetical rates' },
-    { screen: 'match', icon: 'spark', title: 'Compatibility match', detail: 'Move the sliders to change the score' },
-    { screen: 'expenses', icon: 'building', title: 'Family expenses', detail: 'Split a sample monthly total' },
-    { screen: 'assistant', icon: 'chat', title: 'Care assistant', detail: 'Summaries from this sample record' },
-    { screen: 'safety', icon: 'shield', title: 'Safety', detail: 'A practice assistance request' },
+    { screen: 'profile', icon: 'people', title: `${firstName(people.recipientName)}’s profile`, detail: 'Who is in this circle' },
+    { screen: 'market', icon: 'calendar', title: 'Caregiver', detail: 'The nurse who joined this circle' },
+    { screen: 'match', icon: 'spark', title: 'Planning score', detail: 'A private calculator for this circle' },
+    { screen: 'expenses', icon: 'building', title: 'Family expenses', detail: 'A ledger you keep for this circle' },
+    { screen: 'assistant', icon: 'chat', title: 'Care assistant', detail: 'Answers from the records in this circle' },
+    { screen: 'safety', icon: 'shield', title: 'Safety', detail: 'Notify this circle inside the app' },
   ]
   return (
     <>
-      <PageHeader title="More" subtitle="The rest of James’s care tools for this sample day." />
+      <PageHeader title="More" subtitle={`Tools for ${firstName(userName)} in this care circle.`} />
       {items.map((item) => (
         <MenuButton
           key={item.screen}
@@ -523,20 +570,24 @@ function FamilyMore() {
 }
 
 function Reports() {
-  const { setFamilyScreen, update, latest } = useCare()
+  const { setFamilyScreen, latest, people } = useCare()
   return (
     <>
       <PageHeader
         title="Care reports"
-        subtitle="Original notes stay visible. A later update is labeled separately."
+        subtitle="A report appears after the nurse files one."
         onBack={() => setFamilyScreen('more')}
         backLabel="More"
       />
-      <ReportCard title="Morning report" note={morningReport} />
-      {update ? <ReportCard title="Latest update" note={latest} /> : (
+      {latest ? (
+        <ReportCard title="Latest report" note={latest} />
+      ) : (
         <section className="card">
-          <h2>No afternoon update yet</h2>
-          <p>When Sarah files a visit update, it shows up here for James.</p>
+          <h2>No report yet</h2>
+          <p>
+            When {people.nurseName ? firstName(people.nurseName) : 'the nurse'} files a visit note, it shows up here
+            for {firstName(people.familyName)}.
+          </p>
         </section>
       )}
     </>
@@ -548,7 +599,16 @@ function ReportCard({
   note,
 }: {
   title: string
-  note: typeof morningReport
+  note: {
+    author: string
+    mood: string
+    appetite: string
+    mobility: string
+    sleep: string
+    concerns: string
+    notes: string
+    at: string
+  }
 }) {
   return (
     <section className="card">
@@ -617,174 +677,85 @@ function Meds({ back }: { back: () => void }) {
 }
 
 function Market() {
-  const { booking, requestBooking, clearBooking, setFamilyScreen } = useCare()
-  const [query, setQuery] = useState('')
-  const [service, setService] = useState('All')
-  const [selected, setSelected] = useState<string | null>(null)
-  const match = caregivers.find((person) => person.id === selected)
-  const visible = caregivers.filter((person) => {
-    const needle = query.trim().toLowerCase()
-    const textOk =
-      needle.length === 0 ||
-      person.name.toLowerCase().includes(needle) ||
-      person.services.some((item) => item.toLowerCase().includes(needle))
-    const serviceOk = service === 'All' || person.services.includes(service)
-    return textOk && serviceOk
-  })
-
-  if (match) {
-    const requested = booking?.id === match.id
-    return (
-      <>
-        <PageHeader title={match.name} subtitle={match.area} onBack={() => setSelected(null)} backLabel="Caregivers" />
-        <section className="card">
-          <div className="person">
-            <Avatar name={match.name} />
-            <div className="grow">
-              <h2>
-                {match.years} years of experience
-              </h2>
-              <p className="note">{match.blurb}</p>
-            </div>
-            <div className="price">
-              <strong>${match.rate}</strong>
-              <span>per hour</span>
-            </div>
-          </div>
-          <div className="choices">
-            {match.services.map((item) => (
-              <span className="tag calm" key={item}>
-                {item}
-              </span>
-            ))}
-            <span className="tag calm">Identity reviewed</span>
-          </div>
-          <p className="note">
-            A badge names a check on file. It is not a promise that a caregiver is safe. Rate is
-            hypothetical.
-          </p>
-          {requested ? (
-            <p>Request sent. In the full app, {match.name.split(' ')[0]} would accept or decline. Nobody was contacted.</p>
-          ) : (
-            <button
-              type="button"
-              className="btn"
-              onClick={() => requestBooking({ id: match.id, name: match.name })}
-            >
-              Request a visit
-            </button>
-          )}
-        </section>
-      </>
-    )
-  }
+  const { booking, requestBooking, clearBooking, setFamilyScreen, people } = useCare()
+  const nurse = people.nurseName
 
   return (
     <>
       <PageHeader
-        title="Find a caregiver"
-        subtitle="Illustrative listings and hypothetical rates."
+        title="Caregiver"
+        subtitle="The nurse who has joined this care circle."
         onBack={() => setFamilyScreen('more')}
         backLabel="More"
       />
-      {booking ? (
+      {nurse ? (
         <section className="card">
-          <h2>Request sent</h2>
-          <p>Your sample request is with {booking.name}. This demo does not contact anyone.</p>
-          <button type="button" className="btn soft" onClick={clearBooking}>
-            Clear request
-          </button>
-        </section>
-      ) : null}
-      <label className="field">
-        <span>Search by name or service</span>
-        <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Companionship, meals…" />
-      </label>
-      <div className="choices">
-        {serviceFilters.map((item) => (
-          <button key={item} type="button" className={service === item ? 'pill on' : 'pill'} onClick={() => setService(item)}>
-            {item}
-          </button>
-        ))}
-      </div>
-      {visible.length === 0 ? (
-        <section className="card">
-          <h2>No sample caregiver matches</h2>
-          <button
-            type="button"
-            className="btn soft"
-            onClick={() => {
-              setQuery('')
-              setService('All')
-            }}
-          >
-            Clear filters
-          </button>
+          <div className="person">
+            <Avatar name={nurse} />
+            <div className="grow">
+              <h2>{nurse}</h2>
+              <p className="note">Nurse on this circle{people.city ? ` · ${people.city}` : ''}</p>
+            </div>
+          </div>
+          {booking?.name === nurse ? (
+            <>
+              <p>A visit request is saved for {firstName(nurse)}. It stays in this app until you clear it.</p>
+              <button type="button" className="btn soft" onClick={clearBooking}>
+                Clear request
+              </button>
+            </>
+          ) : (
+            <button type="button" className="btn" onClick={() => requestBooking({ id: 'nurse', name: nurse })}>
+              Request a visit
+            </button>
+          )}
         </section>
       ) : (
-        visible.map((person) => (
-          <button key={person.id} type="button" className="row-btn" onClick={() => setSelected(person.id)}>
-            <Avatar name={person.name} />
-            <span className="grow">
-              <strong>{person.name}</strong>
-              <p>
-                {person.years} years · {person.services.join(' · ')}
-              </p>
-            </span>
-            <span className="price">
-              <strong>${person.rate}</strong>
-              <span>per hour</span>
-            </span>
-          </button>
-        ))
+        <section className="card">
+          <h2>No nurse has joined yet</h2>
+          <p>Share the care circle code from the home screen. When a nurse joins, they appear here.</p>
+        </section>
       )}
     </>
   )
 }
 
 function Profile() {
-  const { setFamilyScreen } = useCare()
+  const { setFamilyScreen, people, members } = useCare()
+  const roleLabel = { family: 'Family', nurse: 'Nurse', admin: 'Admin' }
   return (
     <>
       <PageHeader
-        title="Margaret Johnson"
-        subtitle="76 years old · care recipient · Memphis"
+        title={people.recipientName}
+        subtitle={people.city ? `Care recipient · ${people.city}` : 'Care recipient'}
         onBack={() => setFamilyScreen('more')}
         backLabel="More"
       />
-      <Expand title="Home assistance plan">
-        <p>Weekday visits with Sarah, family coverage in the evening, and a backup caregiver when a shift opens.</p>
-      </Expand>
-      <Expand title="Mobility">
-        <p>Walking assistance for outings. The walker stays within reach. This is a sample preference, not a clinical order.</p>
-      </Expand>
-      <Expand title="Meal preferences">
-        <p>Warm breakfast, soup at lunch, and a small dinner. Confirm any real diet with a clinician. This demo does not prescribe meals.</p>
-      </Expand>
-      <Expand title="Daily instructions">
-        <p>Offer choices. Keep the pace unhurried. Tea rather than coffee. A rest after lunch.</p>
-      </Expand>
-      <Expand title="Emergency contacts">
-        {contacts.map((contact) => (
-          <p key={contact.name}>
-            <strong>{contact.name}. </strong>
-            {contact.detail}
+      <Expand title="Who can see this circle">
+        {members.map((member) => (
+          <p key={member.id}>
+            <strong>{member.name}. </strong>
+            {roleLabel[member.role]}
           </p>
         ))}
       </Expand>
       <section className="card">
-        <p className="note">In this sample, James, Lisa, and Sarah can view the profile. Access would be enforced on the server in the real product.</p>
+        <p className="note">
+          Medication records and visit notes in this circle are what the family and nurse enter. They are not medical
+          advice.
+        </p>
       </section>
     </>
   )
 }
 
 function Assistant() {
-  const { tasks, meds, visit, setFamilyScreen } = useCare()
+  const { tasks, meds, visit, setFamilyScreen, people, latest, shifts, userName } = useCare()
+  const nurse = people.nurseName ? firstName(people.nurseName) : 'The nurse'
   const [chat, setChat] = useState<{ from: 'you' | 'ai'; text: string }[]>([
     {
       from: 'ai',
-      text: 'I can organize this sample care record. I do not diagnose, change medications, or call anyone.',
+      text: 'I can read the records saved in this care circle. I do not diagnose, change medications, or call anyone.',
     },
   ])
   const [text, setText] = useState('')
@@ -794,25 +765,27 @@ function Assistant() {
     const lowered = question.toLowerCase()
     const visitLine =
       visit === 'in'
-        ? 'Sarah is currently checked in.'
+        ? `${nurse} is currently checked in.`
         : visit === 'done'
-          ? 'Sarah has checked out of today’s visit.'
-          : 'Sarah has not checked in yet.'
-    if (lowered.includes('summar')) {
-      return `Five scheduled visits were completed in the sample week. Reports describe regular meal assistance, daily companionship, and several assisted walks. One afternoon activity was rescheduled. No new concerns were documented in the morning report. ${visitLine}`
+          ? `${nurse} has checked out of today’s visit.`
+          : `${nurse} has not checked in yet.`
+    if (lowered.includes('summar') || lowered.includes('report')) {
+      if (!latest) return `No visit report has been filed yet. ${visitLine}`
+      return `${latest.author} reported mood ${latest.mood}, appetite ${latest.appetite}, mobility ${latest.mobility}. Concerns: ${latest.concerns}. ${latest.notes} ${visitLine}`
     }
     if (lowered.includes('task') || lowered.includes('open') || lowered.includes('today') || lowered.includes('still')) {
       if (open.length === 0) return `Every task on today’s plan is marked complete. ${visitLine}`
       return `Still open today: ${open.map((task) => `${task.title} at ${task.time} (${task.owner})`).join('; ')}. ${visitLine}`
     }
-    if (lowered.includes('appoint') || lowered.includes('transport') || lowered.includes('who')) {
-      return 'James is driving Margaret to a primary care appointment tomorrow at 10:30 AM. Lisa is bringing groceries this evening.'
+    if (lowered.includes('shift') || lowered.includes('schedule') || lowered.includes('who')) {
+      if (shifts.length === 0) return `No extra shifts are listed. ${visitLine}`
+      return shifts.map((shift) => `${shift.when}: ${shift.need}, ${shift.status}`).join('; ') + `. ${visitLine}`
     }
     if (lowered.includes('med')) {
       const lines = meds.map((med) => `${med.name} at ${med.time} is ${med.status}`).join('; ')
       return `${lines}. I can’t advise on doses or tell anyone to take a missed dose.`
     }
-    return 'I can summarize the week, list open tasks, or say who is handling tomorrow’s appointment. I only use this fictional record.'
+    return 'I can list open tasks, read the latest report, or list shifts saved in this circle.'
   }
 
   function ask(question: string) {
@@ -822,17 +795,13 @@ function Assistant() {
     setText('')
   }
 
-  const suggestions = [
-    "Summarize Mom's care reports this week.",
-    'What is still open today?',
-    "Who is handling tomorrow's appointment?",
-  ]
+  const suggestions = ['What is still open today?', 'Read the latest report.', 'Which shifts need coverage?']
 
   return (
     <>
       <PageHeader
         title="Care assistant"
-        subtitle="Simulated answers from fictional records."
+        subtitle="Answers use only the records saved in this circle."
         onBack={() => setFamilyScreen('more')}
         backLabel="More"
       />
@@ -840,7 +809,7 @@ function Assistant() {
         {chat.map((item, index) => (
           <div className={item.from === 'you' ? 'msg mine' : 'msg'} key={`${item.from}-${index}`}>
             <div className="msg-meta">
-              <strong>{item.from === 'you' ? 'James' : 'Care assistant'}</strong>
+              <strong>{item.from === 'you' ? firstName(userName) : 'Care assistant'}</strong>
             </div>
             <p className="bubble">{item.text}</p>
           </div>
@@ -860,12 +829,12 @@ function Assistant() {
           }}
         >
           <label className="grow">
-            <span className="sr">Ask about this sample record</span>
+            <span className="sr">Ask about this care circle</span>
             <input
               value={text}
               onChange={(event) => setText(event.target.value)}
-              placeholder="Ask about this sample record"
-              aria-label="Ask about this sample record"
+              placeholder="Ask about this care circle"
+              aria-label="Ask about this care circle"
             />
           </label>
           <button className="btn" type="submit">
@@ -883,15 +852,14 @@ function Safety() {
     <>
       <PageHeader
         title="Safety assistance"
-        subtitle="Practice only. This screen cannot reach emergency services."
+        subtitle="This button notifies the care circle inside the app. It does not call 911."
         onBack={() => setFamilyScreen('more')}
         backLabel="More"
       />
       <section className="card soft-note">
         <p>
-          The real product could offer a direct 911 call in the U.S. and a separate note to family.
-          CareConnect is not a monitoring service and not a replacement for emergency services. This
-          demo will not dial, text, or dispatch anyone.
+          CareConnect is not a monitoring service and not a replacement for emergency services. In an emergency,
+          call 911 yourself.
         </p>
       </section>
       {help === 'none' ? (
@@ -901,8 +869,8 @@ function Safety() {
         </button>
       ) : (
         <section className="card">
-          <h2>Sample request recorded</h2>
-          <p>James and Lisa would see it on their home screen. No notification left this demo.</p>
+          <h2>Request saved</h2>
+          <p>Everyone in this care circle can see it on their home screen. No call was placed.</p>
         </section>
       )}
     </>
@@ -910,25 +878,42 @@ function Safety() {
 }
 
 function Expenses() {
-  const { setFamilyScreen } = useCare()
-  const [total, setTotal] = useState('2400')
-  const [count, setCount] = useState('3')
+  const { setFamilyScreen, expenses, addExpense, members, userName } = useCare()
+  const [title, setTitle] = useState('')
+  const [amount, setAmount] = useState('')
+  const family = members.filter((member) => member.role === 'family')
+  const [total, setTotal] = useState('')
+  const count = Math.max(family.length, 1)
   const totalValue = Number(total)
-  const countValue = Number(count)
   const safeTotal = Number.isFinite(totalValue) && totalValue >= 0 ? totalValue : 0
-  const safeCount = Number.isFinite(countValue) && countValue > 0 ? Math.min(8, Math.round(countValue)) : 0
-  const share = safeCount > 0 ? safeTotal / safeCount : 0
+  const share = count > 0 ? safeTotal / count : 0
+  const recorded = expenses.reduce((sum, item) => sum + item.amount, 0)
+
+  function add(event: FormEvent) {
+    event.preventDefault()
+    const value = Number(amount)
+    if (!title.trim() || !Number.isFinite(value) || value <= 0) return
+    addExpense({
+      title: title.trim(),
+      payer: firstName(userName),
+      when: new Date().toLocaleDateString([], { month: 'short', day: 'numeric' }),
+      amount: value,
+    })
+    setTitle('')
+    setAmount('')
+  }
 
   return (
     <>
       <PageHeader
         title="Family expenses"
-        subtitle="A sample ledger. The split is a calculator, not a payment."
+        subtitle="A ledger for this circle. Nothing here collects a payment."
         onBack={() => setFamilyScreen('more')}
         backLabel="More"
       />
       <section className="card">
-        <h2>Recent sample costs</h2>
+        <h2>{expenses.length === 0 ? 'No costs recorded' : `Recorded · ${money(recorded)}`}</h2>
+        {expenses.length === 0 ? <p className="note">Add a cost when someone in the family pays for care.</p> : null}
         <ul className="ledger">
           {expenses.map((item) => (
             <li key={item.id}>
@@ -942,41 +927,46 @@ function Expenses() {
             </li>
           ))}
         </ul>
+        <form className="form" onSubmit={add}>
+          <label className="field">
+            <span>What was paid</span>
+            <input value={title} onChange={(event) => setTitle(event.target.value)} placeholder="Groceries" />
+          </label>
+          <label className="field">
+            <span>Amount</span>
+            <input
+              inputMode="decimal"
+              value={amount}
+              onChange={(event) => setAmount(event.target.value.replace(/[^0-9.]/g, ''))}
+              placeholder="0.00"
+            />
+          </label>
+          <button className="btn" type="submit">
+            Add to the ledger
+          </button>
+        </form>
       </section>
       <section className="card">
         <h2>Monthly split</h2>
         <label className="field">
-          <span>Total monthly care expenses</span>
+          <span>Total to split</span>
           <input
             inputMode="decimal"
             value={total}
             onChange={(event) => setTotal(event.target.value.replace(/[^0-9.]/g, ''))}
+            placeholder="0.00"
           />
         </label>
-        <label className="field">
-          <span>Contributing family members</span>
-          <input
-            inputMode="numeric"
-            value={count}
-            onChange={(event) => setCount(event.target.value.replace(/[^0-9]/g, '').slice(0, 1))}
-          />
-        </label>
-        {safeCount === 0 ? (
-          <p>Add at least one family member to calculate a share.</p>
-        ) : (
-          <>
-            <p className="score-num">{money(share)}</p>
-            <p className="note">Equal monthly contribution per person. This demo does not collect money.</p>
-            <ul className="ledger">
-              {familyNames.slice(0, safeCount).map((name) => (
-                <li key={name}>
-                  <strong>{name}</strong>
-                  <strong>{money(share)}</strong>
-                </li>
-              ))}
-            </ul>
-          </>
-        )}
+        <p className="score-num">{money(share)}</p>
+        <p className="note">Equal share for each family account in this circle. This does not collect money.</p>
+        <ul className="ledger">
+          {(family.length > 0 ? family : [{ id: 'you', name: userName }]).map((member) => (
+            <li key={member.id}>
+              <strong>{member.name}</strong>
+              <strong>{money(share)}</strong>
+            </li>
+          ))}
+        </ul>
       </section>
     </>
   )
@@ -1013,7 +1003,7 @@ function Match() {
     <>
       <PageHeader
         title="Compatibility score"
-        subtitle="People who miss a required credential, schedule, or safety check are removed before this score."
+        subtitle="A planning calculator for this circle. It does not search other caregivers."
         onBack={() => setFamilyScreen('more')}
         backLabel="More"
       />
@@ -1054,13 +1044,18 @@ function ElderBody() {
 }
 
 function ElderHome() {
-  const { tasks, visit, setElderScreen } = useCare()
+  const { tasks, visit, setElderScreen, people, userName } = useCare()
   const next = tasks.find((task) => !task.done)
+  const nurse = people.nurseName ? firstName(people.nurseName) : 'Your nurse'
   const withYou =
-    visit === 'in' ? 'Sarah is with you until 4:00 PM.' : visit === 'done' ? 'Sarah has finished today’s visit.' : 'Sarah is scheduled from 8:00 AM to 4:00 PM.'
+    visit === 'in'
+      ? `${nurse} is checked in.`
+      : visit === 'done'
+        ? `${nurse} has finished today’s visit.`
+        : `${nurse} is scheduled from 8:00 AM to 4:00 PM.`
   return (
     <>
-      <PageHeader title="Hello, Margaret" subtitle={withYou} />
+      <PageHeader title={`Hello, ${firstName(userName || people.recipientName)}`} subtitle={withYou} />
       <button type="button" className="sos" onClick={() => setElderScreen('help')}>
         <span>If you want family</span>
         <strong>I need help</strong>
@@ -1097,9 +1092,9 @@ function ElderHelp() {
   const { help, requestHelp } = useCare()
   return (
     <>
-      <PageHeader title="Help" subtitle="Large buttons. This demo stays on this device." />
+      <PageHeader title="Help" subtitle="This stays in the app. It does not call 911." />
       <section className="card soft-note">
-        <p>Asking for family is separate from calling emergency services. This demo will not call 911.</p>
+        <p>Asking for family is separate from calling emergency services. In an emergency, call 911 yourself.</p>
       </section>
       {help === 'none' ? (
         <button type="button" className="sos" onClick={requestHelp}>
@@ -1109,7 +1104,7 @@ function ElderHelp() {
       ) : (
         <section className="card">
           <h2>Your family can see this</h2>
-          <p>Switch to James to mark the sample request as seen. Nobody was called.</p>
+          <p>It shows on the family home screen. Nobody was called.</p>
         </section>
       )}
     </>
@@ -1119,7 +1114,7 @@ function ElderHelp() {
 function ElderMessages() {
   return (
     <>
-      <PageHeader title="Family messages" subtitle="The same thread James and Sarah see." />
+      <PageHeader title="Family messages" subtitle="The same thread the rest of this care circle sees." />
       <Thread />
     </>
   )
@@ -1132,7 +1127,7 @@ function CaregiverBody() {
   if (caregiverScreen === 'messages') {
     return (
       <>
-        <PageHeader title="Care team" subtitle="Messages with James, Lisa, and Margaret." />
+        <PageHeader title="Care team" subtitle="Messages saved for this care circle." />
         <Thread />
       </>
     )
@@ -1146,17 +1141,22 @@ function CaregiverBody() {
 }
 
 function CaregiverToday() {
-  const { visit, tasks, setCaregiverScreen } = useCare()
+  const { visit, tasks, setCaregiverScreen, people, userName, checkedInAt, checkedOutAt } = useCare()
   const open = tasks.filter((task) => !task.done).length
+  const place = people.city ? ` · ${people.city}` : ''
   return (
     <>
-      <PageHeader title="Hello, Sarah" subtitle="Monday with Margaret Johnson · Midtown Memphis" />
+      <PageHeader title={`Hello, ${firstName(userName)}`} subtitle={`Today with ${people.recipientName}${place}`} />
       <section className="card">
         <p className="kicker">Today’s visit</p>
-        <h2>Margaret Johnson</h2>
+        <h2>{people.recipientName}</h2>
         <p>8:00 AM – 4:00 PM · personal care and companionship</p>
         <span className={visit === 'done' ? 'tag good' : visit === 'in' ? 'tag calm' : 'tag wait'}>
-          {visit === 'done' ? 'Checked out' : visit === 'in' ? 'Checked in at 8:02 AM' : 'Ready to check in'}
+          {visit === 'done'
+            ? `Checked out${checkedOutAt ? ` at ${checkedOutAt}` : ''}`
+            : visit === 'in'
+              ? `Checked in${checkedInAt ? ` at ${checkedInAt}` : ''}`
+              : 'Ready to check in'}
         </span>
         <button type="button" className="btn" onClick={() => setCaregiverScreen('visit')}>
           {visit === 'done' ? 'Review the visit' : visit === 'in' ? 'Check out' : 'Check in'}
@@ -1173,14 +1173,15 @@ function CaregiverToday() {
 }
 
 function Visit() {
-  const { visit, checkIn, checkOut, replayArrival, update, setCaregiverScreen } = useCare()
+  const { visit, checkIn, checkOut, replayArrival, update, setCaregiverScreen, people, checkedInAt, checkedOutAt } =
+    useCare()
   return (
     <>
-      <PageHeader title="Visit check-in" subtitle="Location is one signal. GPS can be wrong, so a person can review exceptions." />
+      <PageHeader title="Visit check-in" subtitle="The time is saved for this care circle." />
       {visit === 'due' ? (
         <section className="card">
           <h2>You are about to check in</h2>
-          <p>Margaret Johnson · 8:00 AM – 4:00 PM</p>
+          <p>{people.recipientName} · 8:00 AM – 4:00 PM</p>
           <button type="button" className="btn" onClick={checkIn}>
             Check in
           </button>
@@ -1188,18 +1189,17 @@ function Visit() {
       ) : null}
       {visit !== 'due' ? (
         <section className="card">
-          <h2>{visit === 'in' ? 'Within the visit area' : 'Visit checked out'}</h2>
+          <h2>{visit === 'in' ? 'Checked in' : 'Visit checked out'}</h2>
           <div className="pair">
             <div>
-              <p className="note">Allowed radius</p>
-              <strong>100 m</strong>
+              <p className="note">Checked in</p>
+              <strong>{checkedInAt || '—'}</strong>
             </div>
             <div>
-              <p className="note">Sample distance</p>
-              <strong>65 m</strong>
+              <p className="note">Checked out</p>
+              <strong>{checkedOutAt || '—'}</strong>
             </div>
           </div>
-          <Progress value={65} label="65 m is inside the 100 m visit area in this sample." />
           {visit === 'in' ? (
             <button type="button" className="btn" onClick={checkOut}>
               Check out
@@ -1212,7 +1212,7 @@ function Visit() {
         </section>
       ) : null}
       <button type="button" className="btn soft" onClick={replayArrival}>
-        Replay arrival
+        Reset check-in
       </button>
     </>
   )
@@ -1233,7 +1233,7 @@ function ReportForm() {
         <PageHeader title="Care report" onBack={() => setCaregiverScreen('visit')} backLabel="Visit" />
         <section className="card">
           <h2>Check in first</h2>
-          <p>The sample visit needs a check-in before the report is filed.</p>
+          <p>Check in before filing the report so the family sees the visit time.</p>
           <button type="button" className="btn" onClick={() => setCaregiverScreen('visit')}>
             Go to check-in
           </button>
@@ -1246,7 +1246,7 @@ function ReportForm() {
     <>
       <PageHeader
         title="Care report"
-        subtitle="James will see this update beside the morning report."
+        subtitle="The family sees this on their home screen."
         onBack={() => setCaregiverScreen('visit')}
         backLabel="Visit"
       />
@@ -1331,11 +1331,11 @@ function CaregiverMore() {
   const { setCaregiverScreen } = useCare()
   return (
     <>
-      <PageHeader title="More" subtitle="Sarah’s other tools for this sample day." />
+      <PageHeader title="More" subtitle="Reports, medications, and lessons for this circle." />
       <MenuButton
         icon="heart"
         title="Care report"
-        detail="File what James will read"
+        detail="File what the family will read"
         onClick={() => setCaregiverScreen('report')}
       />
       <MenuButton
@@ -1346,14 +1346,14 @@ function CaregiverMore() {
       />
       <MenuButton
         icon="building"
-        title="Earnings example"
-        detail="A hypothetical visit payout"
+        title="Visit record"
+        detail="Times saved for this circle"
         onClick={() => setCaregiverScreen('earnings')}
       />
       <MenuButton
         icon="spark"
         title="Learning center"
-        detail="Sample courses and progress"
+        detail="Lesson progress saved for this circle"
         onClick={() => setCaregiverScreen('training')}
       />
     </>
@@ -1361,42 +1361,31 @@ function CaregiverMore() {
 }
 
 function Earnings() {
-  const { setCaregiverScreen, visit } = useCare()
+  const { setCaregiverScreen, visit, checkedInAt, checkedOutAt } = useCare()
   return (
     <>
       <PageHeader
-        title="Earnings example"
-        subtitle="Hypothetical numbers. Nothing is charged or paid."
+        title="Visit record"
+        subtitle="Check-in times for this circle. Nothing is charged or paid here."
         onBack={() => setCaregiverScreen('more')}
         backLabel="More"
       />
       <section className="card">
         <ul className="ledger">
           <li>
-            <span>Hourly service rate</span>
-            <strong>$25.00</strong>
+            <span>Checked in</span>
+            <strong>{checkedInAt || 'Not yet'}</strong>
           </li>
           <li>
-            <span>Hours worked</span>
-            <strong>8</strong>
+            <span>Checked out</span>
+            <strong>{checkedOutAt || 'Not yet'}</strong>
           </li>
           <li>
-            <span>Family payment</span>
-            <strong>$200.00</strong>
-          </li>
-          <li>
-            <span>Caregiver allocation</span>
-            <strong>$180.00</strong>
-          </li>
-          <li>
-            <span>Platform commission</span>
-            <strong>$20.00</strong>
+            <span>Visit</span>
+            <strong>{visit === 'done' ? 'Complete' : visit === 'in' ? 'In progress' : 'Not started'}</strong>
           </li>
         </ul>
-        <p className="note">
-          Sample marketplace visit with a 10% commission, before processing fees, taxes, or other costs.
-          {visit === 'done' ? ' Today’s checkout would be ready for a timesheet in the full app.' : ''}
-        </p>
+        <p className="note">Payouts are not connected. The times above are the record for this visit.</p>
       </section>
     </>
   )
@@ -1408,14 +1397,14 @@ function Training() {
     <>
       <PageHeader
         title="Learning center"
-        subtitle="Practice progress only. Completing a bar is not a license or certificate."
+        subtitle="Progress is saved for this circle. Completing a bar is not a license."
         onBack={() => setCaregiverScreen('more')}
         backLabel="More"
       />
       {courses.map((course) => (
         <article className="card" key={course.id}>
           <h2>{course.title}</h2>
-          <Progress value={course.progress} label={`${course.progress}% of this sample lesson`} />
+          <Progress value={course.progress} label={`${course.progress}% of this lesson`} />
           <button
             type="button"
             className="btn soft"

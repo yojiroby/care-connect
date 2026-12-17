@@ -9,6 +9,12 @@ lerna-debug.log*
 
 node_modules
 dist
+dist-fn
+function.zip
+function.b64
+.env
+.env.*
+!.env.example
 dist-ssr
 *.local
 

@@ -1,77 +1,216 @@
-import { useCare } from './store.tsx'
-import { Icon } from './ui.tsx'
+import { useState, type FormEvent } from 'react'
+import { useCare, type AccountRole } from './store.tsx'
+import { Icon, type IconName } from './ui.tsx'
 
-export function Welcome({ onRestart }: { onRestart: () => void }) {
-  const { openCare, openAgency } = useCare()
+const roles: { id: AccountRole; title: string; detail: string; icon: IconName }[] = [
+  { id: 'family', title: "Patient's family", detail: 'Start a care circle and invite the nurse', icon: 'people' },
+  { id: 'nurse', title: 'Nurse', detail: 'Join a circle with the family code', icon: 'heart' },
+  { id: 'admin', title: 'Admin', detail: 'Join a circle and manage its shifts', icon: 'building' },
+]
+
+export function Welcome() {
+  const { login, signup } = useCare()
+  const [mode, setMode] = useState<'in' | 'up'>('in')
+  const [role, setRole] = useState<AccountRole>('family')
+  const [name, setName] = useState('')
+  const [recipientName, setRecipientName] = useState('')
+  const [city, setCity] = useState('')
+  const [email, setEmail] = useState('')
+  const [password, setPassword] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      if (mode === 'in') await login(email.trim(), password)
+      else {
+        await signup({
+          name: name.trim(),
+          email: email.trim(),
+          password,
+          role,
+          recipientName: recipientName.trim(),
+          city: city.trim(),
+        })
+      }
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'Something went wrong. Try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
 
   return (
     <div className="screen screen-in">
       <div className="brand">
         <span className="logo" aria-hidden />
         <div className="grow">
-          <p className="kicker">Family care demo</p>
-          <h1>CareConnect</h1>
+          <p className="kicker">CareConnect</p>
+          <h1>{mode === 'in' ? 'Sign in' : 'Create an account'}</h1>
         </div>
       </div>
-      <p className="lede">Your family care companion. Tap through it the way the real app would move.</p>
+      <p className="lede">
+        {mode === 'in'
+          ? 'Use the email and password for your family, nurse, or admin account.'
+          : 'Family accounts open a care circle. Nurses and admins join that circle with a code.'}
+      </p>
 
-      <button type="button" className="entry" onClick={openCare}>
-        <span className="orb">
-          <Icon name="heart" />
-        </span>
-        <span className="grow">
-          <strong>Care app</strong>
-          <p>James, Margaret, and Sarah share one sample day.</p>
-        </span>
-      </button>
+      {mode === 'up' ? (
+        <div className="account-list" role="group" aria-label="Account type">
+          {roles.map((account) => {
+            const on = role === account.id
+            return (
+              <button
+                key={account.id}
+                type="button"
+                className={on ? 'account on' : 'account'}
+                aria-pressed={on}
+                onClick={() => {
+                  setRole(account.id)
+                  setError('')
+                }}
+              >
+                <span className={account.id === 'admin' ? 'orb clay' : 'orb'}>
+                  <Icon name={account.icon} />
+                </span>
+                <span className="grow">
+                  <strong>{account.title}</strong>
+                  <p>{account.detail}</p>
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      ) : null}
 
-      <button type="button" className="entry" onClick={openAgency}>
-        <span className="orb clay">
-          <Icon name="building" />
-        </span>
-        <span className="grow">
-          <strong>Agency desk</strong>
-          <p>Magnolia Home Care covers open shifts in Memphis.</p>
-        </span>
-      </button>
-
-      <section className="card">
-        <h2>A good path to try</h2>
-        <ol className="steps">
-          <li>
-            <span className="num">1</span>
-            <span>Open the care app and read Sarah’s visit with Margaret.</span>
-          </li>
-          <li>
-            <span className="num">2</span>
-            <span>Mark a task complete, then send a note to the care team.</span>
-          </li>
-          <li>
-            <span className="num">3</span>
-            <span>Switch to Margaret and ask the family for help.</span>
-          </li>
-          <li>
-            <span className="num">4</span>
-            <span>Switch to Sarah, review check-in, and check out.</span>
-          </li>
-          <li>
-            <span className="num">5</span>
-            <span>Open the agency desk and fill Thursday’s open shift.</span>
-          </li>
-        </ol>
-      </section>
-
-      <section className="card soft-note">
-        <h2>This is a demo</h2>
-        <p>
-          Margaret Johnson, her family, and the caregivers are fictional. Nothing here gives medical
-          advice, monitors anyone, or contacts emergency services. Refresh, or start the sample day
-          over, to reset it.
-        </p>
-        <button type="button" className="btn soft" onClick={onRestart}>
-          Start the sample day over
+      <form className="card form" onSubmit={submit}>
+        {mode === 'up' ? (
+          <label className="field">
+            <span>Your name</span>
+            <input
+              autoComplete="name"
+              value={name}
+              onChange={(event) => setName(event.target.value)}
+              placeholder="Full name"
+            />
+          </label>
+        ) : null}
+        {mode === 'up' && role === 'family' ? (
+          <>
+            <label className="field">
+              <span>Person you care for</span>
+              <input
+                value={recipientName}
+                onChange={(event) => setRecipientName(event.target.value)}
+                placeholder="Their name"
+              />
+            </label>
+            <label className="field">
+              <span>City</span>
+              <input value={city} onChange={(event) => setCity(event.target.value)} placeholder="City" />
+            </label>
+          </>
+        ) : null}
+        <label className="field">
+          <span>Email</span>
+          <input
+            type="email"
+            autoComplete="username"
+            value={email}
+            onChange={(event) => setEmail(event.target.value)}
+            placeholder="you@email.com"
+          />
+        </label>
+        <label className="field">
+          <span>Password</span>
+          <input
+            type="password"
+            autoComplete={mode === 'in' ? 'current-password' : 'new-password'}
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            placeholder={mode === 'up' ? 'At least 8 characters' : 'Password'}
+          />
+        </label>
+        {error ? (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <button className="btn" type="submit" disabled={busy}>
+          {busy ? 'Please wait' : mode === 'in' ? 'Sign in' : 'Create account'}
         </button>
-      </section>
+      </form>
+
+      <button
+        type="button"
+        className="btn soft"
+        onClick={() => {
+          setMode(mode === 'in' ? 'up' : 'in')
+          setError('')
+        }}
+      >
+        {mode === 'in' ? 'Need an account? Create one' : 'Already have an account? Sign in'}
+      </button>
+    </div>
+  )
+}
+
+export function JoinCircle() {
+  const { joinCircle, goWelcome, accountRole } = useCare()
+  const [code, setCode] = useState('')
+  const [error, setError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const who = accountRole === 'admin' ? 'Admin' : 'Nurse'
+
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    setError('')
+    setBusy(true)
+    try {
+      await joinCircle(code)
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : 'That code could not be used.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  return (
+    <div className="screen screen-in">
+      <div className="brand">
+        <span className="logo" aria-hidden />
+        <div className="grow">
+          <p className="kicker">{who}</p>
+          <h1>Join a care circle</h1>
+        </div>
+      </div>
+      <p className="lede">Ask the family for their care circle code. It is on their home screen.</p>
+      <form className="card form" onSubmit={submit}>
+        <label className="field">
+          <span>Care circle code</span>
+          <input
+            value={code}
+            onChange={(event) => setCode(event.target.value.toUpperCase())}
+            placeholder="ABC234"
+            autoCapitalize="characters"
+            autoComplete="off"
+          />
+        </label>
+        {error ? (
+          <p className="form-error" role="alert">
+            {error}
+          </p>
+        ) : null}
+        <button className="btn" type="submit" disabled={busy}>
+          {busy ? 'Please wait' : 'Join'}
+        </button>
+      </form>
+      <button type="button" className="btn soft" onClick={goWelcome}>
+        Sign out
+      </button>
     </div>
   )
 }

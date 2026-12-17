@@ -357,9 +357,54 @@ details[open] .when-open {
 }
 
 .entry p,
-.row-btn p {
+.row-btn p,
+.account p {
   color: var(--muted);
   margin-top: 4px;
+}
+
+.account-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.account {
+  width: 100%;
+  display: flex;
+  align-items: flex-start;
+  gap: 14px;
+  text-align: left;
+  background: var(--paper);
+  border: none;
+  border-radius: 28px;
+  padding: 16px 18px;
+  box-shadow: var(--shadow);
+  color: inherit;
+}
+
+.account.on {
+  background: var(--teal);
+  color: white;
+}
+
+.account.on p {
+  color: rgba(255, 255, 255, 0.92);
+}
+
+.account.on .orb {
+  background: rgba(255, 253, 248, 0.2);
+  color: white;
+}
+
+.form-error {
+  width: 100%;
+  margin: 0;
+  background: #fde8e4;
+  color: #8c3428;
+  border-radius: 22px;
+  padding: 14px 16px;
+  line-height: 1.45;
 }
 
 .orb,

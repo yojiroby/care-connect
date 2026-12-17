@@ -1,4 +1,4 @@
-name: Deploy demo
+name: Deploy CareConnect
 
 on:
   push:
@@ -27,6 +27,7 @@ jobs:
       - run: npm run build
         env:
           GITHUB_PAGES: 'true'
+          VITE_API_URL: https://br-round-frog-ben48wyk-api.compute.c-9.us-east-2.aws.neon.tech
       - uses: actions/upload-pages-artifact@v3
         with:
           path: dist
